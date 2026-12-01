@@ -49,6 +49,32 @@ namespace IQToolkit.Data.Advantage
 		/// </summary>
 		public bool EnableOutboundCommandLogging { get; set; } = true;
 
+        /// <summary>
+        /// A query failed, in translation or in ADS. Raised on the thread that ran it, with or without <see cref="Log"/>,
+        /// before the exception goes on to the caller: a grid's instant feedback source catches it, so the code that
+        /// built the query never sees it. A cold-start error 1500 the retry gets past is not raised.
+        /// </summary>
+        public event EventHandler<QueryFailedEventArgs> QueryFailed;
+
+        private void OnQueryFailed(Exception exception, string commandText, Expression expression)
+        {
+            var handler = this.QueryFailed;
+            if (handler == null)
+            {
+                return;
+            }
+
+            try
+            {
+                string linq = expression == null ? null : FormatInboundExpression(expression);
+                handler(this, new QueryFailedEventArgs(exception, commandText, linq));
+            }
+            catch
+            {
+                // A failing report must not replace the query's own exception
+            }
+        }
+
         #region Factory Methods
 
         /// <summary>
@@ -424,28 +450,46 @@ namespace IQToolkit.Data.Advantage
 			// log as "Query FAILED" before the retry "Query completed" — acceptable and informative.
 			public override int ExecuteCommand(QueryCommand query, object[] paramValues)
 			{
-				for (bool isRetry = false; ; isRetry = true)
+				try
 				{
-					try
+					for (bool isRetry = false; ; isRetry = true)
 					{
-						if (_provider.EnableQueryTiming && _provider.Log != null)
-							return ExecuteWithTiming(query, paramValues, base.ExecuteCommand);
-						return base.ExecuteCommand(query, paramValues);
+						try
+						{
+							if (_provider.EnableQueryTiming && _provider.Log != null)
+								return ExecuteWithTiming(query, paramValues, base.ExecuteCommand);
+							return base.ExecuteCommand(query, paramValues);
+						}
+						catch (Exception ex) when (!isRetry && IsAdsError(ex, 1500))
+						{
+							_provider.Log?.WriteLine("ADS ICU cold-start Error 1500 — retrying once on ANSI fallback path");
+						}
 					}
-					catch (Exception ex) when (!isRetry && IsAdsError(ex, 1500))
-					{
-						_provider.Log?.WriteLine("ADS ICU cold-start Error 1500 — retrying once on ANSI fallback path");
-					}
+				}
+				catch (Exception ex)
+				{
+					_provider.OnQueryFailed(ex, query.CommandText, null);
+					throw;
 				}
 			}
 
+			// The rows are read here when the query opened its own connection (base.Execute lists them), so a read
+			// error is reported too. A deferred query (ExecuteDeferred) reads them later, out of reach.
 			public override IEnumerable<T> Execute<T>(QueryCommand query, Func<FieldReader, T> fnProjector, MappingEntity entity, object[] paramValues)
 			{
-				if (_provider.EnableQueryTiming && _provider.Log != null)
+				try
 				{
-					return ExecuteWithTiming(query, paramValues, (q, p) => base.Execute<T>(q, fnProjector, entity, p));
+					if (_provider.EnableQueryTiming && _provider.Log != null)
+					{
+						return ExecuteWithTiming(query, paramValues, (q, p) => base.Execute<T>(q, fnProjector, entity, p));
+					}
+					return base.Execute<T>(query, fnProjector, entity, paramValues);
 				}
-				return base.Execute<T>(query, fnProjector, entity, paramValues);
+				catch (Exception ex)
+				{
+					_provider.OnQueryFailed(ex, query.CommandText, null);
+					throw;
+				}
 			}
 
 			// ExecuteReader is called by base.Execute<T> via virtual dispatch, so the retry
@@ -558,21 +602,25 @@ namespace IQToolkit.Data.Advantage
             {
                 return base.GetExecutionPlan(expression);
             }
-            catch (Exception ex) when (this.Log != null)
+            catch (Exception ex)
             {
-                // A query that cannot be translated never reaches ExecuteWithTiming, so nothing else logs it, and a
-                // grid's instant feedback source swallows the exception: the grid just spins.
-                this.Log.WriteLine($"Query FAILED in translation: {ex.GetType().Name}: {ex.Message}");
-                try
+                // A query that cannot be translated never reaches the executor, so nothing else logs or reports it,
+                // and a grid's instant feedback source swallows the exception: the grid just spins.
+                if (this.Log != null)
                 {
-                    this.Log.WriteLine(this.InboundQueryFormatter != null
-                        ? this.InboundQueryFormatter(expression)
-                        : FormatInboundExpression(expression));
+                    this.Log.WriteLine($"Query FAILED in translation: {ex.GetType().Name}: {ex.Message}");
+                    try
+                    {
+                        this.Log.WriteLine(this.InboundQueryFormatter != null
+                            ? this.InboundQueryFormatter(expression)
+                            : FormatInboundExpression(expression));
+                    }
+                    catch (Exception formatEx)
+                    {
+                        this.Log.WriteLine($"-- LINQ (inbound) logging failed: {formatEx.Message}");
+                    }
                 }
-                catch (Exception formatEx)
-                {
-                    this.Log.WriteLine($"-- LINQ (inbound) logging failed: {formatEx.Message}");
-                }
+                this.OnQueryFailed(ex, null, expression);
                 throw;
             }
         }
