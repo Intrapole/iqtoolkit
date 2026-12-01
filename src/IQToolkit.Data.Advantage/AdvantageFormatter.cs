@@ -214,6 +214,8 @@ namespace IQToolkit.Data.Advantage
 			{
 				this.WriteLine(Indentation.Same);
 				this.Write("ORDER BY ");
+				// DISTINCT and GROUP BY need the ORDER BY items as written in the SELECT list / GROUP BY
+				var mayWrapNumericColumns = !select.IsDistinct && (select.GroupBy == null || select.GroupBy.Count == 0);
 				for (int i = 0, n = select.OrderBy.Count; i < n; i++)
 				{
 					OrderExpression exp = select.OrderBy[i];
@@ -221,7 +223,16 @@ namespace IQToolkit.Data.Advantage
 					{
 						this.Write(", ");
 					}
-					this.VisitValue(exp.Expression);
+					if (mayWrapNumericColumns && IsNumericColumn(exp.Expression))
+					{
+						this.Write("(");
+						this.VisitValue(exp.Expression);
+						this.Write(" + 0)");
+					}
+					else
+					{
+						this.VisitValue(exp.Expression);
+					}
 					if (exp.OrderType != OrderType.Ascending)
 					{
 						this.Write(" DESC");
@@ -230,6 +241,55 @@ namespace IQToolkit.Data.Advantage
 			}
 
 			return select;
+		}
+
+		// ADS sorts a numeric column that is also selected by evaluating the whole SELECT list for every row before the TOP:
+		// a rental list sorted on its amount computed its EXISTS columns for 207,000 rentals (19 s for 128 rows). Sorting on
+		// (column + 0) lets ADS evaluate the list for the rows it returns only (0.46 s). One difference: an empty DBF numeric is
+		// NULL for ADS and sorted before every value, but NULL + 0 is 0, so it now sorts with the zeros, as it reads and shows.
+		// CHAR, DATE and LOGICAL columns do not have the problem. An enum is a CHAR(1) column.
+		private static bool IsNumericColumn(Expression expression)
+		{
+			if (!(expression is ColumnExpression column))
+				return false;
+			if (column.QueryType is SqlQueryType sqlType)
+			{
+				switch (sqlType.SqlType)
+				{
+					case SqlType.Decimal:
+					case SqlType.Float:
+					case SqlType.Real:
+					case SqlType.Money:
+					case SqlType.SmallMoney:
+					case SqlType.BigInt:
+					case SqlType.Int:
+					case SqlType.SmallInt:
+					case SqlType.TinyInt:
+						return true;
+					default:
+						return false;
+				}
+			}
+			var type = TypeHelper.GetNonNullableType(column.Type);
+			if (type.IsEnum)
+				return false;
+			switch (Type.GetTypeCode(type))
+			{
+				case TypeCode.Decimal:
+				case TypeCode.Double:
+				case TypeCode.Single:
+				case TypeCode.Int16:
+				case TypeCode.Int32:
+				case TypeCode.Int64:
+				case TypeCode.Byte:
+				case TypeCode.SByte:
+				case TypeCode.UInt16:
+				case TypeCode.UInt32:
+				case TypeCode.UInt64:
+					return true;
+				default:
+					return false;
+			}
 		}
 
 		protected override Expression VisitMemberAccess(MemberExpression m)
