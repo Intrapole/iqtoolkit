@@ -20,7 +20,7 @@ namespace IQToolkit.Data.Advantage.Tests
 
         private static AdvantageQueryProvider GetProvider()
         {
-            return AdvantageQueryProvider.Create($"Data Source={TestSetup.DataDir};ServerType=Local;TableType=CDX;ShowDeleted=False;");
+            return AdvantageQueryProvider.Create($"Data Source={TestSetup.DataDir};ServerType={TestSetup.ServerType};TableType=CDX;ShowDeleted=False;");
         }
 
         private string Sql(AdvantageQueryProvider provider, IQueryable query)

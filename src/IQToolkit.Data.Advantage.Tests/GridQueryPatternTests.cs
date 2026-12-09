@@ -27,14 +27,14 @@ namespace IQToolkit.Data.Advantage.Tests
 
         private AdvantageQueryProvider GetProvider()
         {
-            return AdvantageQueryProvider.Create($"Data Source={TestSetup.DataDir};ServerType=Local;TableType=CDX;ShowDeleted=False;");
+            return AdvantageQueryProvider.Create($"Data Source={TestSetup.DataDir};ServerType={TestSetup.ServerType};TableType=CDX;ShowDeleted=False;");
         }
 
         // As PCSLib connects: the projector evaluates a conditional client-side when the SQL does not need it,
         // and without trimming c.City == "Paris" is false there for a CHAR(20) value.
         private AdvantageQueryProvider GetTrimmingProvider()
         {
-            return AdvantageQueryProvider.Create($"Data Source={TestSetup.DataDir};ServerType=Local;TableType=CDX;ShowDeleted=False;TrimTrailingSpaces=True;");
+            return AdvantageQueryProvider.Create($"Data Source={TestSetup.DataDir};ServerType={TestSetup.ServerType};TableType=CDX;ShowDeleted=False;TrimTrailingSpaces=True;");
         }
 
         private string Sql(AdvantageQueryProvider provider, IQueryable query)

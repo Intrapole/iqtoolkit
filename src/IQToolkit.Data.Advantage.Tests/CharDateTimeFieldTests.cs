@@ -26,7 +26,7 @@ namespace IQToolkit.Data.Advantage.Tests
         private AdvantageQueryProvider GetProvider()
         {
             return AdvantageQueryProvider.Create(
-                $"Data Source={TestSetup.DataDir};ServerType=Local;TableType=CDX;ShowDeleted=False;");
+                $"Data Source={TestSetup.DataDir};ServerType={TestSetup.ServerType};TableType=CDX;ShowDeleted=False;");
         }
 
         private static readonly DateTime CutoffMidDay = new DateTime(2023, 6, 15, 12, 0, 0);
