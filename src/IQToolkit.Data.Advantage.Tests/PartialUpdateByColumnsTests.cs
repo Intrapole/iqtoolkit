@@ -23,7 +23,7 @@ namespace IQToolkit.Data.Advantage.Tests
 
         private static AdvantageQueryProvider GetProvider()
         {
-            return AdvantageQueryProvider.Create($"Data Source={TestSetup.DataDir};ServerType=Local;TableType=CDX;ShowDeleted=False;");
+            return AdvantageQueryProvider.Create($"Data Source={TestSetup.DataDir};ServerType={TestSetup.ServerType};TableType=CDX;ShowDeleted=False;");
         }
 
         // A blank CHAR column of a DBF comes back as null.
@@ -139,7 +139,7 @@ namespace IQToolkit.Data.Advantage.Tests
         [Fact]
         public void NoKey_CharColumns_BindAnsiFixedLength()
         {
-            string connString = $"Data Source={TestSetup.DataDir};ServerType=Local;TableType=CDX;ShowDeleted=False;Pooling=False;";
+            string connString = $"Data Source={TestSetup.DataDir};ServerType={TestSetup.ServerType};TableType=CDX;ShowDeleted=False;Pooling=False;";
             var provider = new AdvantageQueryProvider(connString)
             {
                 EnableOutboundCommandLogging = true

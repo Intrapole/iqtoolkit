@@ -20,7 +20,7 @@ namespace IQToolkit.Data.Advantage.Tests
         public void InboundQueryLogging_Writes_Expression_Before_Translation()
         {
             TestSetup.EnsureDatabase();
-            string connString = $"Data Source={TestSetup.DataDir};ServerType=Local;TableType=CDX;ShowDeleted=False;Pooling=False;";
+            string connString = $"Data Source={TestSetup.DataDir};ServerType={TestSetup.ServerType};TableType=CDX;ShowDeleted=False;Pooling=False;";
 
             var provider = new AdvantageQueryProvider(connString)
             {

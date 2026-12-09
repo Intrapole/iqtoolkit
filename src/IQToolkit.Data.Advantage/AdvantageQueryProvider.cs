@@ -7,6 +7,7 @@ using System.Data.Common;
 using System.Diagnostics;
 using System.Linq;
 using System.Linq.Expressions;
+using System.Threading;
 
 namespace IQToolkit.Data.Advantage
 {
@@ -72,6 +73,80 @@ namespace IQToolkit.Data.Advantage
             catch
             {
                 // A failing report must not replace the query's own exception
+            }
+        }
+
+        private bool _guardRows;
+        private readonly Dictionary<Type, Func<object, string>> _rowKeys = new Dictionary<Type, Func<object, string>>();
+        // The Take at the root of the query being executed, for its executor: the row check, the watch's percentage
+        private int? _rootTake;
+        private QueryWatch _watch;
+
+        /// <summary>
+        /// For queries someone waits for (a list loading every row for its export): until the watch is disposed, the
+        /// queries this provider starts report how far they are, can be stopped, and run without the command timeout.
+        /// Called on the waiting thread; the queries may run on another.
+        /// </summary>
+        public QueryWatch WatchQueries()
+        {
+            var watch = new QueryWatch(this);
+            Volatile.Write(ref _watch, watch);
+            return watch;
+        }
+
+        internal void StopWatching(QueryWatch watch)
+        {
+            Interlocked.CompareExchange(ref _watch, null, watch);
+        }
+
+        /// <summary>
+        /// From now on a query stops with <see cref="TooManyRowsException"/>, at the row that proves it, when it returns
+        /// more rows than the Take at its root allows, or two rows of <paramref name="rowType"/> with the same
+        /// <paramref name="keyMembers"/> (a grid's KeyExpression; blank keys are not compared). The failure is raised
+        /// through <see cref="QueryFailed"/> like any other.
+        /// Without it the rows are read to the end: ADS Local Server returns one joined row without end when the index
+        /// it seeks in was written in another sort order than its own (X#'s DBFCDX driver writes Windows order), until
+        /// the process is out of memory.
+        /// </summary>
+        /// <param name="rowType">The row type that has a key, or null to check the Take only.</param>
+        public void GuardRows(Type rowType = null, params string[] keyMembers)
+        {
+            _guardRows = true;
+            if (rowType != null && keyMembers != null && keyMembers.Length > 0)
+            {
+                _rowKeys[rowType] = RowCheck.KeyReader(rowType, keyMembers);
+            }
+        }
+
+        // Null when the command's rows need no check
+        private RowCheck NewRowCheck(Type rowType, int? mostRows)
+        {
+            if (!_guardRows)
+            {
+                return null;
+            }
+
+            _rowKeys.TryGetValue(rowType, out Func<object, string> readKey);
+            return mostRows == null && readKey == null ? null : new RowCheck(mostRows, readKey);
+        }
+
+        public override object Execute(Expression expression)
+        {
+            if (!_guardRows && Volatile.Read(ref _watch) == null)
+            {
+                return base.Execute(expression);
+            }
+
+            // A query run from inside another one's projector puts the outer one's Take back
+            int? outerTake = _rootTake;
+            _rootTake = RowCheck.RootTake(expression);
+            try
+            {
+                return base.Execute(expression);
+            }
+            finally
+            {
+                _rootTake = outerTake;
             }
         }
 
@@ -166,7 +241,11 @@ namespace IQToolkit.Data.Advantage
         class AdvantageExecutor : Executor
         {
             private readonly AdvantageQueryProvider _provider;
-            private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, bool> _charBackedEnumCache 
+            private bool _rootCommandStarted;
+            // Of the command Execute is starting, for Project
+            private int? _mostRows;
+            private QueryWatch _commandWatch;
+            private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, bool> _charBackedEnumCache
                 = new System.Collections.Concurrent.ConcurrentDictionary<Type, bool>();
 
             public AdvantageExecutor(AdvantageQueryProvider provider) : base(provider) 
@@ -477,6 +556,10 @@ namespace IQToolkit.Data.Advantage
 			// error is reported too. A deferred query (ExecuteDeferred) reads them later, out of reach.
 			public override IEnumerable<T> Execute<T>(QueryCommand query, Func<FieldReader, T> fnProjector, MappingEntity entity, object[] paramValues)
 			{
+				// The plan's first command is the query's own, under its root Take; the commands a projector runs for
+				// nested collections are not
+				_mostRows = _rootCommandStarted ? null : _provider._rootTake;
+				_rootCommandStarted = true;
 				try
 				{
 					if (_provider.EnableQueryTiming && _provider.Log != null)
@@ -485,16 +568,46 @@ namespace IQToolkit.Data.Advantage
 					}
 					return base.Execute<T>(query, fnProjector, entity, paramValues);
 				}
-				catch (Exception ex)
+				// A query someone stopped (QueryWatch) is not a failure
+				catch (Exception ex) when (!(ex is OperationCanceledException))
 				{
 					_provider.OnQueryFailed(ex, query.CommandText, null);
 					throw;
+				}
+				finally
+				{
+					_mostRows = null;
+					_commandWatch = null;
 				}
 			}
 
 			// ExecuteReader is called by base.Execute<T> via virtual dispatch, so the retry
 			// fires below ExecuteWithTiming — timing sees one clean execution, no failure log.
 			protected override DbDataReader ExecuteReader(DbCommand command)
+			{
+				var watch = Volatile.Read(ref _provider._watch);
+				_commandWatch = watch;
+				if (watch == null)
+				{
+					return this.ExecuteReaderRetrying(command);
+				}
+
+				watch.Preparing(command, _mostRows);
+				try
+				{
+					return this.ExecuteReaderRetrying(command);
+				}
+				catch (Exception ex) when (watch.IsCancelled && !(ex is OperationCanceledException))
+				{
+					throw new OperationCanceledException("The query was stopped before its first row", ex);
+				}
+				finally
+				{
+					watch.Prepared();
+				}
+			}
+
+			private DbDataReader ExecuteReaderRetrying(DbCommand command)
 			{
 				for (bool isRetry = false; ; isRetry = true)
 				{
@@ -531,14 +644,23 @@ namespace IQToolkit.Data.Advantage
 				}
 			}
 
+			// Not an iterator: the command's row check is made now, its rows are perhaps read after another command started
 			protected override IEnumerable<T> Project<T>(DbDataReader reader, Func<FieldReader, T> fnProjector, MappingEntity entity, bool closeReader)
+			{
+				return this.ReadRows(reader, fnProjector, closeReader, _provider.NewRowCheck(typeof(T), _mostRows), _commandWatch);
+			}
+
+			private IEnumerable<T> ReadRows<T>(DbDataReader reader, Func<FieldReader, T> fnProjector, bool closeReader, RowCheck check, QueryWatch watch)
 			{
 				var freader = new AdvantageFieldReader(this, reader);
 				try
 				{
 					while (reader.Read())
 					{
-						yield return fnProjector(freader);
+						watch?.RowRead();
+						T row = fnProjector(freader);
+						check?.Add(row);
+						yield return row;
 					}
 				}
 				finally

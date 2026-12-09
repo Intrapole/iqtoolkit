@@ -17,7 +17,7 @@ namespace IQToolkit.Data.Advantage.Tests
         public CompositeFieldConditionalTests()
         {
             TestSetup.EnsureDatabase();
-            string connString = $"Data Source={TestSetup.DataDir};ServerType=Local;TableType=CDX;ShowDeleted=False;Pooling=False;";
+            string connString = $"Data Source={TestSetup.DataDir};ServerType={TestSetup.ServerType};TableType=CDX;ShowDeleted=False;Pooling=False;";
             _provider = new AdvantageQueryProvider(connString);
         }
 

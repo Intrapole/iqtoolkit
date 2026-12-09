@@ -16,6 +16,9 @@ namespace IQToolkit.Data.Advantage.Tests
         public static extern IntPtr LoadLibrary(string lpFileName);
 
         public static string DataDir = Path.Combine(Path.GetTempPath(), "IQToolkit_Advantage_Tests");
+
+        // ADS_TEST_SERVERTYPE=Remote runs the suite on the Advantage Database Server of this machine
+        public static string ServerType => Environment.GetEnvironmentVariable("ADS_TEST_SERVERTYPE") ?? "Local";
         private static object _lock = new object();
         private static bool _libraryLoaded = false;
 
@@ -48,6 +51,10 @@ namespace IQToolkit.Data.Advantage.Tests
 
                 // Always recreate to ensure clean state for each test class
 
+                // On the ADS server the last class's pooled connections keep its tables open: the folder cannot be
+                // deleted and the next CREATE TABLE finds them
+                AdsConnection.FlushConnectionPool();
+
                 if (Directory.Exists(DataDir))
                 {
                     // Clean up previous run
@@ -58,7 +65,7 @@ namespace IQToolkit.Data.Advantage.Tests
                 // Connection string for creating tables
                 // TableType=CDX for DBF/CDX support
                 // Pooling=False to ensure files are released
-                string connString = $"Data Source={DataDir};ServerType=Local;TableType=CDX;ShowDeleted=False;Pooling=False;";
+                string connString = $"Data Source={DataDir};ServerType={TestSetup.ServerType};TableType=CDX;ShowDeleted=False;Pooling=False;";
 
                 using (var conn = new AdsConnection(connString))
                 {

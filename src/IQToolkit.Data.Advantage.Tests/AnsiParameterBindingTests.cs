@@ -38,7 +38,7 @@ namespace IQToolkit.Data.Advantage.Tests
         public void UpdatePartial_CharColumn_BindsAnsiStringFixedLength()
         {
             TestSetup.EnsureDatabase();
-            string connString = $"Data Source={TestSetup.DataDir};ServerType=Local;TableType=CDX;ShowDeleted=False;Pooling=False;";
+            string connString = $"Data Source={TestSetup.DataDir};ServerType={TestSetup.ServerType};TableType=CDX;ShowDeleted=False;Pooling=False;";
 
             var provider = new AdvantageQueryProvider(connString)
             {
@@ -62,7 +62,7 @@ namespace IQToolkit.Data.Advantage.Tests
         public void IQueryable_CharFilter_BindsAnsiStringFixedLength()
         {
             TestSetup.EnsureDatabase();
-            string connString = $"Data Source={TestSetup.DataDir};ServerType=Local;TableType=CDX;ShowDeleted=False;Pooling=False;";
+            string connString = $"Data Source={TestSetup.DataDir};ServerType={TestSetup.ServerType};TableType=CDX;ShowDeleted=False;Pooling=False;";
 
             var provider = new AdvantageQueryProvider(connString)
             {

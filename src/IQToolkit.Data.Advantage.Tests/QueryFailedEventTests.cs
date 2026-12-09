@@ -24,7 +24,7 @@ namespace IQToolkit.Data.Advantage.Tests
         private static (AdvantageQueryProvider Provider, List<QueryFailedEventArgs> Failures) NewProvider()
         {
             TestSetup.EnsureDatabase();
-            var provider = new AdvantageQueryProvider($"Data Source={TestSetup.DataDir};ServerType=Local;TableType=CDX;ShowDeleted=False;Pooling=False;");
+            var provider = new AdvantageQueryProvider($"Data Source={TestSetup.DataDir};ServerType={TestSetup.ServerType};TableType=CDX;ShowDeleted=False;Pooling=False;");
             var failures = new List<QueryFailedEventArgs>();
             provider.QueryFailed += (s, e) => failures.Add(e);
             return (provider, failures);

@@ -844,6 +844,13 @@ namespace IQToolkit.Data.Common
                 LambdaExpression gator = Expression.Lambda(Expression.Call(typeof(Enumerable), kind, new Type[] { elementType }, p), p);
                 return new ProjectionExpression(projection.Select, projection.Projector, gator);
             }
+            // One value of the first row, inside another query: a scalar subquery, (SELECT TOP 1 x FROM ...).
+            // Left a projection it becomes an OUTER APPLY (SingletonProjectionRewriter), which not every engine has.
+            if (isFirst && projection.Select.Columns.Count == 1 && projection.Projector is ColumnExpression
+                && this.language.IsScalar(projection.Projector.Type))
+            {
+                return new ScalarExpression(projection.Projector.Type, projection.Select);
+            }
             return projection;
         }
 

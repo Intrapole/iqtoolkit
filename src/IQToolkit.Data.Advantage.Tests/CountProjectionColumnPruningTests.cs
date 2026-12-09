@@ -11,7 +11,7 @@ namespace IQToolkit.Data.Advantage.Tests
         public void Count_With_Relationship_In_Projection_Does_Not_Select_Projected_Columns()
         {
             TestSetup.EnsureDatabase();
-            string connString = $"Data Source={TestSetup.DataDir};ServerType=Local;TableType=CDX;ShowDeleted=False;Pooling=False;";
+            string connString = $"Data Source={TestSetup.DataDir};ServerType={TestSetup.ServerType};TableType=CDX;ShowDeleted=False;Pooling=False;";
 
             var provider = new AdvantageQueryProvider(connString);
             var sw = new StringWriter();
@@ -38,7 +38,7 @@ namespace IQToolkit.Data.Advantage.Tests
         public void Count_With_CompositeField_In_Projection_Does_Not_Select_Projected_Columns()
         {
             TestSetup.EnsureDatabase();
-            string connString = $"Data Source={TestSetup.DataDir};ServerType=Local;TableType=CDX;ShowDeleted=False;Pooling=False;";
+            string connString = $"Data Source={TestSetup.DataDir};ServerType={TestSetup.ServerType};TableType=CDX;ShowDeleted=False;Pooling=False;";
 
             var provider = new AdvantageQueryProvider(connString);
             var sw = new StringWriter();
