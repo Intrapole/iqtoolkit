@@ -184,9 +184,11 @@ namespace IQToolkit.Data.Common
 
         public bool Equals(ColumnExpression other)
         {
-            return other != null
-                && ((object)this) == (object)other
-                 || (this.Alias == other.Alias && this.Name == other.Name);
+            // Equals(object) passes null for any expression that is not a column (ColumnProjector compares both kinds)
+            if (other is null)
+                return false;
+            return ReferenceEquals(this, other)
+                || (this.Alias == other.Alias && this.Name == other.Name);
         }
     }
 
