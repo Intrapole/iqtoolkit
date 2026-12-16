@@ -8,7 +8,7 @@ using IQToolkit.Data;
 
 namespace IQToolkit.Data.Advantage
 {
-    public class AdvantageLanguage : QueryLanguage
+    public partial class AdvantageLanguage : QueryLanguage
     {
         private static readonly SqlTypeSystem typeSystem = new SqlTypeSystem();
 
@@ -35,7 +35,7 @@ namespace IQToolkit.Data.Advantage
             return new AdvantageLinguist(this, translator);
         }
 
-        class AdvantageLinguist : QueryLinguist
+        partial class AdvantageLinguist : QueryLinguist
         {
             public AdvantageLinguist(AdvantageLanguage language, QueryTranslator translator)
                 : base(language, translator)
@@ -79,7 +79,8 @@ namespace IQToolkit.Data.Advantage
                 expression = base.Translate(expression);
 
                 // After the core merger, which leaves EXISTS / CASE projections in a derived table under the TOP.
-                return RowExpressionSubqueryMerger.Merge(expression);
+                expression = RowExpressionSubqueryMerger.Merge(expression);
+                return SortedLookupFlattener.Flatten(this.Language, expression);
             }
 
             public override string Format(Expression expression)

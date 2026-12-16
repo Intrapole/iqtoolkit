@@ -248,7 +248,7 @@ namespace IQToolkit.Data.Advantage
 		// (column + 0) lets ADS evaluate the list for the rows it returns only (0.46 s). One difference: an empty DBF numeric is
 		// NULL for ADS and sorted before every value, but NULL + 0 is 0, so it now sorts with the zeros, as it reads and shows.
 		// CHAR, DATE and LOGICAL columns do not have the problem. An enum is a CHAR(1) column.
-		private static bool IsNumericColumn(Expression expression)
+		internal static bool IsNumericColumn(Expression expression)
 		{
 			if (!(expression is ColumnExpression column))
 				return false;
