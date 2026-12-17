@@ -8,6 +8,8 @@ namespace IQToolkit.Data.Advantage
 {
 	public class AdvantageFormatter : SqlFormatter
 	{
+		private readonly HashSet<TableAlias> _tables = new HashSet<TableAlias>();
+
 		public AdvantageFormatter(QueryLanguage language) : base(language) { }
 
 		protected override void WriteParameterName(string name)
@@ -127,11 +129,39 @@ namespace IQToolkit.Data.Advantage
 			if (func.Name == AdvantageMapping.RecordNumberFunction && func.Arguments.Count == 1 && func.Arguments[0] is ColumnExpression column)
 			{
 				this.Write("RECNO(");
-				this.WriteAliasName(this.GetAliasName(column.Alias));
+				if (!this.HideColumnAliases)
+				{
+					this.WriteAliasName(this.GetAliasName(column.Alias));
+				}
 				this.Write(")");
 				return func;
 			}
 			return base.VisitFunction(func);
+		}
+
+		protected override void AddAliases(Expression expr)
+		{
+			if (expr is TableExpression table)
+			{
+				_tables.Add(table.Alias);
+			}
+			base.AddAliases(expr);
+		}
+
+		// On a table the record number is a function. A derived table selects it under its column name, as any other column.
+		// An UPDATE or a DELETE has its one table and no alias.
+		protected override Expression VisitColumn(ColumnExpression column)
+		{
+			if (IsRecordNumber(column) && (this.HideColumnAliases || _tables.Contains(column.Alias)))
+			{
+				return this.VisitFunction(new FunctionExpression(column.Type, AdvantageMapping.RecordNumberFunction, new Expression[] { column }));
+			}
+			return base.VisitColumn(column);
+		}
+
+		internal static bool IsRecordNumber(Expression expression)
+		{
+			return expression is ColumnExpression column && column.Name == RecordNumberAttribute.ColumnName;
 		}
 
 		protected override void WriteTableName(string name)

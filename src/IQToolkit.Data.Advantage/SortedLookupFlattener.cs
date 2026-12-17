@@ -94,7 +94,7 @@ namespace IQToolkit.Data.Advantage
                 // Where ADS orders the derived table and the single SELECT differently:
                 // - ascending and descending together: it puts the derived table's NULLs first in both directions;
                 // - a numeric column: an empty DBF numeric is NULL in the derived table, before every value, but any
-                //   expression on the column itself reads it as 0;
+                //   expression on the column itself reads it as 0. A record number is never empty;
                 // - a looked-up date: the MAX of empty DBF dates is not NULL and sorts after the rows that have no record to
                 //   look up, where the derived table holds one blank for both. Numbers are left out with it.
                 private bool KeepsTheOrder()
@@ -102,7 +102,7 @@ namespace IQToolkit.Data.Advantage
                     return _sorts.All(o => o.OrderType == _sorts[0].OrderType)
                         && _sorts.All(o => this.LookupReferences(o.Expression) > 0
                             ? o.Expression.Type == typeof(string) || TypeHelper.GetNonNullableType(o.Expression.Type) == typeof(bool)
-                            : !AdvantageFormatter.IsNumericColumn(o.Expression));
+                            : AdvantageFormatter.IsRecordNumber(o.Expression) || !AdvantageFormatter.IsNumericColumn(o.Expression));
                 }
 
                 private int LookupReferences(Expression expression)
