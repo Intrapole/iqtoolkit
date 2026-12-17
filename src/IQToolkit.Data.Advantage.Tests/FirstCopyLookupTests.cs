@@ -99,6 +99,40 @@ namespace IQToolkit.Data.Advantage.Tests
         }
 
         [Fact]
+        public void Join_ComparesTheCodesLetterForLetter()
+        {
+            // Without an ADS server = takes GRES for its accent twin, LIKE does not
+            var provider = GetProvider();
+            var query = provider.GetTable<LookupParent>("LookupParents")
+                .Select(p => new { p.ParentId, Groupe = p.GroupeCode.Libelle });
+
+            var sql = provider.GetQueryText(query.Expression);
+
+            Assert.Matches(@"(t\d+)\.\[Code\] = (t\d+)\.\[Groupe\]", sql);
+            Assert.Matches(@"t\d+\.\[Code\] LIKE RTRIM\(t\d+\.\[Groupe\]\) \+ '%'", sql);
+        }
+
+        [Fact]
+        public void CodesThatDifferByALeadingBlank_EachParentGetsItsOwnLabel()
+        {
+            var provider = GetProvider();
+            var codes = provider.GetTable<LookupCode>("LookupCodes");
+            codes.Insert(new LookupCode { Id = 100, Type = "GROUPE", Code = " SCENE", Libelle = "Blanc devant" });
+            codes.Insert(new LookupCode { Id = 101, Type = "GROUPE", Code = "SCENE", Libelle = "Sans blanc" });
+            var parents = provider.GetTable<LookupParent>("LookupParents");
+            parents.Insert(new LookupParent { ParentId = 100, Groupe = " SCENE" });
+            parents.Insert(new LookupParent { ParentId = 101, Groupe = "SCENE" });
+
+            var labels = parents.Where(p => p.ParentId >= 100)
+                .Select(p => new { p.ParentId, Groupe = p.GroupeCode.Libelle })
+                .ToList()
+                .OrderBy(r => r.ParentId)
+                .Select(r => r.Groupe);
+
+            Assert.Equal(new[] { "Blanc devant", "Sans blanc" }, labels.ToArray());
+        }
+
+        [Fact]
         public void CopiesCheck_RunsOncePerLookupPerProvider()
         {
             var provider = GetProvider();

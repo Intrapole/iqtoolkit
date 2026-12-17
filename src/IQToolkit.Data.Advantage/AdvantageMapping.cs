@@ -77,6 +77,8 @@ namespace IQToolkit.Data.Advantage
 			private AdvantageQueryProvider _provider;
 			private static readonly MethodInfo StringTrimMethod =
 				typeof(string).GetMethod(nameof(string.Trim), Type.EmptyTypes);
+			private static readonly MethodInfo StringStartsWithMethod =
+				typeof(string).GetMethod(nameof(string.StartsWith), new[] { typeof(string) });
 
 			public AdvantageMapper(AdvantageMapping mapping, QueryTranslator translator)
 				: base(mapping, translator)
@@ -492,10 +494,8 @@ namespace IQToolkit.Data.Advantage
 					for (int i = 0, n = associatedMembers.Count; i < n; i++)
 					{
 						var parentKey = this.GetMemberExpression(root, entity, declaredTypeMembers[i]);
-						Expression equal =
-							this.GetMemberExpression(projection.Projector, relatedEntity, associatedMembers[i]).Equal(
-								parentKey
-							);
+						var relatedKey = this.GetMemberExpression(projection.Projector, relatedEntity, associatedMembers[i]);
+						Expression equal = relatedKey.Equal(parentKey);
 						where = (where != null) ? where.And(equal) : equal;
 
 						// ADS CHAR(n) pads with spaces, so a blank parent FK equals blank related keys
@@ -508,7 +508,7 @@ namespace IQToolkit.Data.Advantage
 						{
 							var nonEmpty = BuildStringKeyNonEmptyPredicate(parentKey);
 							if (nonEmpty != null)
-								where = where.And(nonEmpty);
+								where = where.And(nonEmpty).And(SameLetters(relatedKey, parentKey));
 						}
 					}
 
@@ -680,6 +680,17 @@ namespace IQToolkit.Data.Advantage
 				var trimmed = Expression.Call(parentKey, StringTrimMethod);
 				var notBlank = trimmed.NotEqual(Expression.Constant(string.Empty));
 				return notNull.And(notBlank);
+			}
+
+			/// <summary>
+			/// <c>relatedKey LIKE RTRIM(parentKey) + '%'</c>, next to their =. Where ADS Local Server ranks É with E (a site
+			/// without an ADS server) its = takes GRÈS for GRES, and the join returned the parent once for each; LIKE
+			/// compares letter for letter. RTRIM and not TRIM: a code can begin with a blank.
+			/// </summary>
+			private static Expression SameLetters(Expression relatedKey, Expression parentKey)
+			{
+				return Expression.Call(relatedKey, StringStartsWithMethod,
+					new FunctionExpression(typeof(string), "RTRIM", new[] { parentKey }));
 			}
 
 			/// <summary>

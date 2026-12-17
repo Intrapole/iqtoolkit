@@ -140,9 +140,10 @@ namespace IQToolkit.Data.Advantage
             };
         }
 
+        // Only the blanks that fill the field: " SCENE" and "SCENE" are two codes
         private static string Text(object value)
         {
-            return (Convert.ToString(value, CultureInfo.InvariantCulture) ?? "").Trim();
+            return (Convert.ToString(value, CultureInfo.InvariantCulture) ?? "").TrimEnd();
         }
     }
 }
