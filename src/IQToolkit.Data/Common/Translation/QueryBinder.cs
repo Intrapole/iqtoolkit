@@ -847,7 +847,8 @@ namespace IQToolkit.Data.Common
             // One value of the first row, inside another query: a scalar subquery, (SELECT TOP 1 x FROM ...).
             // Left a projection it becomes an OUTER APPLY (SingletonProjectionRewriter), which not every engine has.
             if (isFirst && projection.Select.Columns.Count == 1 && projection.Projector is ColumnExpression
-                && this.language.IsScalar(projection.Projector.Type))
+                && (this.language.IsScalar(projection.Projector.Type)
+                    || TypeHelper.GetNonNullableType(projection.Projector.Type).GetTypeInfo().IsEnum))
             {
                 return new ScalarExpression(projection.Projector.Type, projection.Select);
             }

@@ -1,4 +1,6 @@
 using System.Linq;
+using Advantage.Data.Provider;
+using IQToolkit.Data.Mapping;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -153,6 +155,79 @@ namespace IQToolkit.Data.Advantage.Tests
 
             AssertLookup(Sql(provider, query));
             Assert.Equal(new[] { "Alice", "Bob" }, query.ToList().Select(n => n.Trim()).OrderBy(n => n));
+        }
+
+        // Recognised by its name (AdvantageExecutor.Convert): the enum's value is the character stored
+        private class CharBackedAttribute : System.Attribute { }
+
+        [CharBacked]
+        public enum Risk : ushort
+        {
+            Low = '1',
+            High = '3'
+        }
+
+        [Table(Name = "RiskClients")]
+        public class RiskClient
+        {
+            [Column(DbType = "Char(6)")]
+            public string Code { get; set; }
+            [Column(DbType = "Char(1)")]
+            public Risk? Risk { get; set; }
+        }
+
+        [Table(Name = "RiskContacts")]
+        public class RiskContact
+        {
+            [Column(DbType = "Char(10)")]
+            public string Name { get; set; }
+            [Column(DbType = "Char(6)")]
+            public string ClientCode { get; set; }
+        }
+
+        private static void Execute(params string[] statements)
+        {
+            using (var connection = new AdsConnection($"Data Source={TestSetup.DataDir};ServerType={TestSetup.ServerType};TableType=CDX;ShowDeleted=False;Pooling=False;"))
+            {
+                connection.Open();
+                using (var command = connection.CreateCommand())
+                {
+                    foreach (var sql in statements)
+                    {
+                        command.CommandText = sql;
+                        command.ExecuteNonQuery();
+                    }
+                }
+            }
+        }
+        // An enum read from a CHAR(1) column was not taken for one value: it became an OUTER APPLY, which ADS refuses
+        [Fact]
+        public void Lookup_OfAnEnum()
+        {
+            Execute(
+                "CREATE TABLE RiskClients (Code Char(6), Risk Char(1))",
+                "CREATE TABLE RiskContacts (Name Char(10), ClientCode Char(6))",
+                "INSERT INTO RiskClients VALUES ('DURAND', '3')",
+                "INSERT INTO RiskClients VALUES ('MARTIN', '1')",
+                "INSERT INTO RiskClients VALUES ('ALBERT', NULL)",
+                "INSERT INTO RiskContacts VALUES ('Anna', 'DURAND')",
+                "INSERT INTO RiskContacts VALUES ('Bob', 'MARTIN')",
+                "INSERT INTO RiskContacts VALUES ('Chloe', 'ALBERT')",
+                "INSERT INTO RiskContacts VALUES ('Dan', 'GONE')");
+            var provider = GetProvider();
+            var clients = provider.GetTable<RiskClient>("RiskClients");
+            var query = from p in provider.GetTable<RiskContact>("RiskContacts")
+                        orderby p.Name
+                        select new
+                        {
+                            p.Name,
+                            Risk = clients.Where(c => c.Code == p.ClientCode).Select(c => c.Risk).FirstOrDefault()
+                        };
+
+            AssertLookup(Sql(provider, query));
+            // A blank reads as it does in the client's own row
+            var blank = clients.Where(c => c.Code == "ALBERT").ToList().Single().Risk;
+            Assert.Equal(new[] { Risk.High, Risk.Low, blank, null }, query.ToList().Select(r => r.Risk));
         }
 
         [Fact]
