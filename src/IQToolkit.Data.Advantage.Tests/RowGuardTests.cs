@@ -96,6 +96,16 @@ namespace IQToolkit.Data.Advantage.Tests
         }
 
         [Fact]
+        public void KeysThatDifferByALeadingBlank_AreTwoKeys()
+        {
+            var key = RowCheck.KeyReader(typeof(CodeLine), new[] { nameof(CodeLine.Code) });
+
+            Assert.Equal("SCENE", key(new CodeLine { Code = "SCENE   " }));
+            Assert.Equal(" SCENE", key(new CodeLine { Code = " SCENE  " }));
+            Assert.Null(key(new CodeLine { Code = "    " }));
+        }
+
+        [Fact]
         public void Take_RowsUpToItsCount_Pass()
         {
             var (provider, failures) = NewProvider();
