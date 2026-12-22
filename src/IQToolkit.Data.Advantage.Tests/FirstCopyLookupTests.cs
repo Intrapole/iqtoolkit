@@ -21,7 +21,7 @@ namespace IQToolkit.Data.Advantage.Tests
         {
         }
 
-        private AdvantageQueryProvider GetProvider()
+        protected virtual AdvantageQueryProvider GetProvider()
         {
             return AdvantageQueryProvider.Create($"Data Source={TestSetup.DataDir};ServerType={TestSetup.ServerType};TableType=CDX;ShowDeleted=False;TrimTrailingSpaces=True;");
         }
@@ -48,7 +48,7 @@ namespace IQToolkit.Data.Advantage.Tests
             var query = provider.GetTable<LookupParent>("LookupParents")
                 .Select(p => new { p.ParentId, Categorie = p.CategorieCode.Libelle });
 
-            var sql = provider.GetQueryText(query.Expression);
+            var sql = TestSetup.WithRecno(provider.GetQueryText(query.Expression));
 
             Assert.Matches(@"RECNO\(t\d+\) AS \[RECORDNUMBER\]", sql);
             Assert.Matches(@"t\d+\.\[RECORDNUMBER\] IN \(\s*SELECT MIN\(RECNO\(t\d+\)\)", sql);

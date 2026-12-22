@@ -14,6 +14,13 @@ namespace IQToolkit.Data.Advantage
 
         public AdvantageLanguage() { }
 
+        /// <summary>
+        /// Whether ADS 12 or later runs the SQL: RECNO and VAL are not in 10 and 11, which are still in use. Asked only
+        /// when one of them is about to be written. LEN (not in 10 and 11) and DAY (not in 10) are never written, LENGTH
+        /// and DAYOFMONTH being in all of them.
+        /// </summary>
+        internal Func<bool> IsAds12OrLater { get; set; } = () => true;
+
         public override QueryTypeSystem TypeSystem => typeSystem;
 
         public override string Quote(string name)
@@ -94,23 +101,26 @@ namespace IQToolkit.Data.Advantage
                 expression = base.Parameterize(expression);
                 // ADS 2123: empty DbParameter has no type. Keep '' as a SQL literal.
                 expression = EmptyStringLiteralizer.Rewrite(expression);
-                return CaseResultLiteralizer.Rewrite(expression);
+                return NestedValueLiteralizer.Rewrite(expression);
             }
 
             /// <summary>
-            /// ADS refuses a parameter as a CASE result (Error 7200, NativeError 2159 "Parameter not allowed") and
-            /// cannot ORDER BY a CASE whose result contains one (NativeError 2145), so sorting or filtering on a
-            /// computed label (<c>x.A == "1" ? "Devis" : "Location"</c>) failed. String constants inside THEN / ELSE
-            /// become literals; parameters in the WHEN conditions are accepted and stay. Same scope as
-            /// <see cref="EmptyStringLiteralizer"/>.
+            /// Writes a text constant used inside another expression as a literal, and a day compared there with a date
+            /// column; compared directly (<c>column = :p0</c>, <c>column LIKE :p0 + '%'</c>) they stay parameters.
+            /// ADS refuses a parameter as a CASE result (NativeError 2159 "Parameter not allowed") and cannot ORDER BY
+            /// a CASE whose result contains one (NativeError 2145), so sorting or filtering on a computed label
+            /// (<c>x.A == "1" ? "Devis" : "Location"</c>) failed.
+            /// ADS 11.10 also refuses one in a WHEN condition, a function, a concatenation or a scalar subquery once that
+            /// condition is under AND or NOT (NativeError 2154 "The data type of a parameter cannot be determined");
+            /// 10.10 and 12 accept it. CAST(:p0 AS ...) does not help. Same scope as <see cref="EmptyStringLiteralizer"/>.
             /// </summary>
-            class CaseResultLiteralizer : DbExpressionVisitor
+            class NestedValueLiteralizer : DbExpressionVisitor
             {
-                private int _resultDepth;
+                private int _depth;
 
                 public static Expression Rewrite(Expression expression)
                 {
-                    return new CaseResultLiteralizer().Visit(expression);
+                    return new NestedValueLiteralizer().Visit(expression);
                 }
 
                 protected override Expression VisitProjection(ProjectionExpression proj)
@@ -127,25 +137,78 @@ namespace IQToolkit.Data.Advantage
 
                 protected override Expression VisitConditional(ConditionalExpression c)
                 {
-                    var test = this.Visit(c.Test);
-                    _resultDepth++;
-                    try
-                    {
-                        var ifTrue = this.Visit(c.IfTrue);
-                        var ifFalse = this.Visit(c.IfFalse);
-                        return this.UpdateConditional(c, test, ifTrue, ifFalse);
-                    }
-                    finally
-                    {
-                        _resultDepth--;
-                    }
+                    return this.Nested(() => base.VisitConditional(c));
+                }
+
+                protected override Expression VisitScalar(ScalarExpression scalar)
+                {
+                    return this.Nested(() => base.VisitScalar(scalar));
+                }
+
+                protected override Expression VisitMethodCall(MethodCallExpression m)
+                {
+                    return IsLike(m) ? base.VisitMethodCall(m) : this.Nested(() => base.VisitMethodCall(m));
+                }
+
+                protected override Expression VisitBinary(BinaryExpression b)
+                {
+                    if (b.NodeType == ExpressionType.Add)
+                        return this.Nested(() => base.VisitBinary(b));
+
+                    var visited = base.VisitBinary(b);
+                    if (_depth == 0 || !(visited is BinaryExpression test))
+                        return visited;
+                    var left = IsDateColumn(test.Right) ? DayLiteral(test.Left) : test.Left;
+                    var right = IsDateColumn(test.Left) ? DayLiteral(test.Right) : test.Right;
+                    return this.UpdateBinary(test, left, right, test.Conversion, test.IsLiftedToNull, test.Method);
                 }
 
                 protected override Expression VisitNamedValue(NamedValueExpression value)
                 {
-                    if (_resultDepth > 0 && value.Value is ConstantExpression c && c.Value is string)
+                    if (_depth > 0 && value.Value is ConstantExpression c && c.Value is string)
                         return c;
                     return value;
+                }
+
+                private static bool IsDateColumn(Expression e)
+                {
+                    return WithoutConvert(e) is ColumnExpression column
+                        && column.QueryType is SqlQueryType type && type.SqlType == SqlType.Date;
+                }
+
+                // ADS compares a date column with a day only: a value with a time stays a parameter
+                private static Expression DayLiteral(Expression e)
+                {
+                    return WithoutConvert(e) is NamedValueExpression value
+                        && value.Value is ConstantExpression c && c.Value is DateTime day && day.TimeOfDay == TimeSpan.Zero
+                        ? Expression.Constant(day, e.Type)
+                        : e;
+                }
+
+                private static Expression WithoutConvert(Expression e)
+                {
+                    while (e.NodeType == ExpressionType.Convert)
+                        e = ((UnaryExpression)e).Operand;
+                    return e;
+                }
+
+                private static bool IsLike(MethodCallExpression m)
+                {
+                    return m.Method.DeclaringType == typeof(string)
+                        && (m.Method.Name == "StartsWith" || m.Method.Name == "EndsWith" || m.Method.Name == "Contains");
+                }
+
+                private Expression Nested(Func<Expression> visit)
+                {
+                    _depth++;
+                    try
+                    {
+                        return visit();
+                    }
+                    finally
+                    {
+                        _depth--;
+                    }
                 }
             }
 

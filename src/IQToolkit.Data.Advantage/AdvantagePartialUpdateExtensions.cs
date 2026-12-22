@@ -225,7 +225,9 @@ namespace IQToolkit.Data.Advantage
                 var key = CoerceKey(getKey(row), pkClrType);
                 var set = getSet(row);
                 var where = BuildWhereFromKey(entityMeta, basicMapping, provider.Language, tex, pkMember, key);
-                var assignments = BuildAssignmentsFromSet(entityMeta, basicMapping, provider.Language, tex, set);
+                var assignments = BuildAssignmentsFromSet(entityMeta, basicMapping, provider.Language, tex, set)
+                    .Select((a, i) => new ColumnAssignment(a.Column, new NamedValueExpression("v" + i, a.Column.QueryType, a.Expression)))
+                    .ToList();
 
                 if (assignments.Count == 0)
                 {
@@ -472,8 +474,9 @@ namespace IQToolkit.Data.Advantage
                 tex.Alias,
                 columnName);
 
-            var constExpr = Expression.Constant(keyValue, memberType);
-            return columnExpr.Equal(constExpr);
+            // Named here: Parameterize writes a number in the text, and each row would be another statement
+            var keyExpr = new NamedValueExpression("k", columnType, Expression.Constant(keyValue, memberType));
+            return columnExpr.Equal(keyExpr);
         }
 
         private sealed class ParameterNameComparer : IComparer<string>
