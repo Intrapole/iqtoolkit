@@ -84,6 +84,7 @@ namespace IQToolkit.Data.Advantage.Tests
         }
 
         // UPPER('Raté') is 'RATÉ' on the Advantage Database Server and 'RATé' on the local server (ALS).
+        // The 32-bit local server raises them too (10.10, 11.10 and 12).
         [Theory]
         [InlineData("RATÉ", new[] { 3 }, new[] { 1, 3 })]
         [InlineData("PÂTE", new int[0], new[] { 4 })]
@@ -93,7 +94,7 @@ namespace IQToolkit.Data.Advantage.Tests
             var provider = GetProvider();
             var query = Rows(provider).Where(r => r.Label.ToUpper().Contains(upperText));
 
-            Assert.Equal(IsLocalServer ? localServerIds : databaseServerIds, Ids(provider, query));
+            Assert.Equal(IsLocalServer && Environment.Is64BitProcess ? localServerIds : databaseServerIds, Ids(provider, query));
         }
 
         [Theory]

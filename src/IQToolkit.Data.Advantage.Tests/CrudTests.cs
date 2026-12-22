@@ -107,6 +107,26 @@ namespace IQToolkit.Data.Advantage.Tests
             Assert.Equal("BatchCity3", customers.GetById(3).City.Trim());
         }
 
+        // Numbers, and the same one twice: still one statement
+        [Fact]
+        public void BatchUpdatePartial_Numbers()
+        {
+            var orders = GetProvider().GetTable<Order>("Orders");
+            var rows = new[]
+            {
+                (Id: 101, Customer: 3, Date: new DateTime(2024, 5, 6), Total: 12.5m),
+                (Id: 102, Customer: 3, Date: new DateTime(2024, 5, 6), Total: 3m),
+                (Id: 103, Customer: 1, Date: new DateTime(2024, 5, 7), Total: 1m),
+            };
+
+            var results = orders.BatchUpdatePartial(rows, r => r.Id,
+                r => o => new { CustomerId = r.Customer, OrderDate = r.Date, Total = r.Total }).ToList();
+
+            Assert.Equal(new[] { 1, 1, 1 }, results);
+            var stored = orders.ToList().OrderBy(o => o.OrderId).Select(o => (o.OrderId, o.CustomerId, o.OrderDate, o.Total)).ToArray();
+            Assert.Equal(rows, stored);
+        }
+
         [Fact]
         public void UpdatePartial_PkOnly_StillWorks()
         {

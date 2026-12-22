@@ -87,7 +87,7 @@ namespace IQToolkit.Data.Advantage.Tests
             }
         }
 
-        private static AdvantageQueryProvider GetProvider()
+        protected virtual AdvantageQueryProvider GetProvider()
         {
             return AdvantageQueryProvider.Create($"Data Source={TestSetup.DataDir};ServerType={TestSetup.ServerType};TableType=CDX;ShowDeleted=False;TrimTrailingSpaces=True;");
         }
@@ -110,7 +110,7 @@ namespace IQToolkit.Data.Advantage.Tests
 
         private string Sql(AdvantageQueryProvider provider, IQueryable query)
         {
-            var sql = provider.GetQueryText(query.Expression);
+            var sql = TestSetup.WithRecno(provider.GetQueryText(query.Expression));
             _output.WriteLine(sql);
             return sql;
         }

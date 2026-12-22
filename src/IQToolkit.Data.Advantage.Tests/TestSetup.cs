@@ -4,6 +4,8 @@ using System.Data;
 using Advantage.Data.Provider;
 using Xunit;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
+using System.Threading;
 
 // Disable parallel execution to avoid file locking issues with DBF files
 [assembly: CollectionBehavior(DisableTestParallelization = true)]
@@ -15,12 +17,41 @@ namespace IQToolkit.Data.Advantage.Tests
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Auto)]
         public static extern IntPtr LoadLibrary(string lpFileName);
 
-        public static string DataDir = Path.Combine(Path.GetTempPath(), "IQToolkit_Advantage_Tests");
-
         // ADS_TEST_SERVERTYPE=Remote runs the suite on the Advantage Database Server of this machine
         public static string ServerType => Environment.GetEnvironmentVariable("ADS_TEST_SERVERTYPE") ?? "Local";
+
+        // One per output folder and server type: the suite can run on several ADS versions at the same time
+        public static string DataDir = Path.Combine(Path.GetTempPath(),
+            $"IQToolkit_Advantage_Tests_{ServerType}_{AppDomain.CurrentDomain.BaseDirectory.ToUpperInvariant().GetHashCode():x8}");
+
         private static object _lock = new object();
         private static bool _libraryLoaded = false;
+
+        // Of the engine that runs the SQL: the server's when Remote, the client DLLs' on Local Server
+        public static int EngineVersion
+        {
+            get
+            {
+                using (var connection = new AdsConnection($"Data Source={DataDir};ServerType={ServerType};TableType=CDX;Pooling=False;"))
+                {
+                    connection.Open();
+                    return int.Parse(connection.ServerVersion.Split('.')[0]);
+                }
+            }
+        }
+
+        // Sends the SQL of ADS 10 and 11, which 12 accepts too, whatever the engine
+        public static AdvantageQueryProvider WithOlderSql(AdvantageQueryProvider provider)
+        {
+            ((AdvantageLanguage)provider.Language).IsAds12OrLater = () => false;
+            return provider;
+        }
+
+        // ADS 10 and 11 are sent the record number read from ROWID; put back as RECNO for the assertions on the SQL
+        public static string WithRecno(string sql)
+        {
+            return Regex.Replace(sql, @"\({5}POSITION\(SUBSTRING\((t\d+)\.ROWID,14,1\).*?ROWID,18,1\) IN '[^']+'\) - 1\)\)", "RECNO($1)");
+        }
 
         public static void EnsureDatabase()
         {
@@ -55,10 +86,20 @@ namespace IQToolkit.Data.Advantage.Tests
                 // deleted and the next CREATE TABLE finds them
                 AdsConnection.FlushConnectionPool();
 
-                if (Directory.Exists(DataDir))
+                // Clean up previous run. The server can hold a file a moment longer, or for a provider not disposed of
+                for (int attempt = 0; attempt < 50 && Directory.Exists(DataDir); attempt++)
                 {
-                    // Clean up previous run
-                    try { Directory.Delete(DataDir, true); } catch { }
+                    try
+                    {
+                        Directory.Delete(DataDir, true);
+                    }
+                    catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+                    {
+                        GC.Collect();
+                        GC.WaitForPendingFinalizers();
+                        AdsConnection.FlushConnectionPool();
+                        Thread.Sleep(100);
+                    }
                 }
                 Directory.CreateDirectory(DataDir);
 

@@ -187,9 +187,27 @@ namespace IQToolkit.Data.Advantage
         public AdvantageQueryProvider(DbConnection connection, QueryMapping mapping, QueryPolicy policy)
             : base(connection, new AdvantageLanguage(), mapping, policy)
         {
+            ((AdvantageLanguage)this.Language).IsAds12OrLater = this.IsAds12OrLater;
         }
 
         #endregion
+
+        // By connection string: with an ADS server its version counts, whatever the client DLLs; on Local Server theirs
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _ads12OrLater
+            = new System.Collections.Concurrent.ConcurrentDictionary<string, bool>();
+
+        // Asked while a query is translated, so on a connection of its own, as HoldsCopies
+        private bool IsAds12OrLater()
+        {
+            return _ads12OrLater.GetOrAdd(this.Connection.ConnectionString, connectionString =>
+            {
+                using (var connection = CreateConnection(connectionString))
+                {
+                    connection.Open();
+                    return int.Parse(connection.ServerVersion.Split('.')[0]) >= 12;
+                }
+            });
+        }
 
         // Override the Executor to ensure parameters are handled correctly
         protected override QueryExecutor CreateExecutor()
