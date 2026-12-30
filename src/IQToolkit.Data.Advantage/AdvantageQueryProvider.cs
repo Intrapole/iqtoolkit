@@ -223,16 +223,57 @@ namespace IQToolkit.Data.Advantage
             return conn;
         }
 
+        /// <summary>
+        /// How a lookup in a table that stores some codes more than once finds the first copy. False: the first copies of
+        /// the whole table are listed once per query, the fastest when a query reads a whole list. True: each row looks
+        /// for the first copy of its own code, the fastest for a page or a single row (one client of 44,000 and its
+        /// contact: 1 ms instead of 500), slower from about 5,000 rows on. Both return the same rows.
+        /// </summary>
+        public bool FirstCopyPerRow { get; set; }
+
+        /// <summary>
+        /// How long the answer to "does this lookup table store a code more than once?" serves the other providers of
+        /// the process that set this property. The question reads the whole table (0.2 s for 44,000 clients), which a
+        /// provider made for one web request would do every time. A code stored a second time meanwhile returns its
+        /// parent rows twice until the answer expires. Null: each provider asks for itself, once.
+        /// </summary>
+        public TimeSpan? CopiesCheckLifetime { get; set; }
+
         private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _holdsCopies
             = new System.Collections.Concurrent.ConcurrentDictionary<string, bool>();
 
+        // By connection string and SQL: the answer, and the Stopwatch timestamp it was asked at
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, KeyValuePair<bool, long>> _sharedHoldsCopies
+            = new System.Collections.Concurrent.ConcurrentDictionary<string, KeyValuePair<bool, long>>();
+
         /// <summary>
-        /// Whether <paramref name="findCopiesSql"/> returns a row, run once per provider. Asked while a query is
-        /// translated, so on a connection of its own: this provider's may be serving another query.
+        /// Whether <paramref name="findCopiesSql"/> returns a row, run once per provider at most
+        /// (<see cref="CopiesCheckLifetime"/>). Asked while a query is translated, so on a connection of its own: this
+        /// provider's may be serving another query.
         /// </summary>
         internal bool HoldsCopies(string findCopiesSql)
         {
-            return _holdsCopies.GetOrAdd(findCopiesSql, this.ReturnsRow);
+            return _holdsCopies.GetOrAdd(findCopiesSql, this.SharedReturnsRow);
+        }
+
+        private bool SharedReturnsRow(string sql)
+        {
+            if (!(this.CopiesCheckLifetime is TimeSpan lifetime))
+            {
+                return this.ReturnsRow(sql);
+            }
+
+            string key = this.Connection.ConnectionString + "\n" + sql;
+            if (_sharedHoldsCopies.TryGetValue(key, out var known)
+                && Stopwatch.GetTimestamp() - known.Value < lifetime.TotalSeconds * Stopwatch.Frequency)
+            {
+                return known.Key;
+            }
+
+            // Two requests can ask at the same time: both get the answer, and a failure is never kept
+            bool found = this.ReturnsRow(sql);
+            _sharedHoldsCopies[key] = new KeyValuePair<bool, long>(found, Stopwatch.GetTimestamp());
+            return found;
         }
 
         private bool ReturnsRow(string sql)

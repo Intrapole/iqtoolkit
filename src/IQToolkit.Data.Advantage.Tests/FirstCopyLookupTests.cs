@@ -42,7 +42,7 @@ namespace IQToolkit.Data.Advantage.Tests
         }
 
         [Fact]
-        public void CodeStoredTwice_SqlKeepsTheLowestRecordNumber()
+        public virtual void CodeStoredTwice_SqlKeepsTheLowestRecordNumber()
         {
             var provider = GetProvider();
             var query = provider.GetTable<LookupParent>("LookupParents")
