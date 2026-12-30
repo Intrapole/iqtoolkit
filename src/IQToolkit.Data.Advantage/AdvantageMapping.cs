@@ -595,7 +595,8 @@ namespace IQToolkit.Data.Advantage
 			/// aggregate so the re-projection leaves it in its subquery. An INNER JOIN on the right of the LEFT JOIN
 			/// instead would be read by ADS as filtering the whole row, bracketed or not.
 			/// The GROUP BY runs over the related table on every query, so it is added only when the table holds
-			/// copies, checked once per provider.
+			/// copies, checked once per provider. ADS also builds the derived table whole before it joins, 0.3 to 0.7 s for
+			/// 53,000 contacts: see <see cref="FirstCopyOfTheRow"/> for the queries that read few rows.
 			/// </summary>
 			private (SelectExpression Select, Expression Where) KeepFirstCopyPerKey(
 				SelectExpression select, Expression where, MappingEntity relatedEntity, List<MemberInfo> keyMembers, MemberInfo association)
@@ -610,6 +611,9 @@ namespace IQToolkit.Data.Advantage
 				if (!_provider.HoldsCopies(this.FindCopiesSql(copies, copyKeys, copyFilter)))
 					return (select, where);
 
+				if (_provider.FirstCopyPerRow)
+					return this.FirstCopyOfTheRow(select, where, table, relatedEntity, keyMembers, copies, copyKeys, copyFilter);
+
 				var intType = this.Translator.Linguist.Language.TypeSystem.GetColumnType(typeof(int));
 				var firstCopies = new SelectExpression(
 					new TableAlias(),
@@ -620,6 +624,41 @@ namespace IQToolkit.Data.Advantage
 				var withRecordNumber = select.SetColumns(select.Columns.Concat(new[] { new ColumnDeclaration(RecordNumberColumn, RecordNumber(tableKey), intType) }));
 				var recordNumber = new ColumnExpression(typeof(int), intType, select.Alias, RecordNumberColumn);
 				return (withRecordNumber, where.And(new InExpression(recordNumber, firstCopies)));
+			}
+
+			/// <summary>
+			/// <see cref="AdvantageQueryProvider.FirstCopyPerRow"/>: the table joined as it is, its index used, and the first
+			/// copy looked for through the index too:
+			/// <c>LEFT JOIN T r ON RECNO(r) IN (SELECT MIN(RECNO(c)) FROM T c WHERE c.key = r.key AND filter) AND key = fk ...</c>
+			/// The record number is the column of <see cref="RecordNumberAttribute"/>, which the core rewrites carry from
+			/// the derived table to the table like any other.
+			/// </summary>
+			private (SelectExpression Select, Expression Where) FirstCopyOfTheRow(
+				SelectExpression select, Expression where, TableExpression table, MappingEntity relatedEntity, List<MemberInfo> keyMembers,
+				TableExpression copies, List<ColumnExpression> copyKeys, Expression copyFilter)
+			{
+				var intType = this.Translator.Linguist.Language.TypeSystem.GetColumnType(typeof(int));
+				const string recordNumber = RecordNumberAttribute.ColumnName;
+
+				Expression sameCode = copyFilter;
+				for (int i = 0; i < keyMembers.Count; i++)
+				{
+					var key = this.CreateColumn(relatedEntity, keyMembers[i], select.Alias);
+					Expression same = copyKeys[i].Equal(key);
+					if (key.Type == typeof(string))
+						same = same.And(SameLetters(copyKeys[i], key));
+					sameCode = (sameCode != null) ? sameCode.And(same) : same;
+				}
+
+				var firstCopy = new SelectExpression(
+					new TableAlias(),
+					new[] { new ColumnDeclaration(RecordNumberColumn, new FunctionExpression(typeof(int), "MIN", new Expression[] { RecordNumber(copyKeys[0]) }), intType) },
+					copies, sameCode);
+
+				if (!select.Columns.Any(c => c.Name == recordNumber))
+					select = select.AddColumn(new ColumnDeclaration(recordNumber, new ColumnExpression(typeof(int), intType, table.Alias, recordNumber), intType));
+
+				return (select, where.And(new InExpression(new ColumnExpression(typeof(int), intType, select.Alias, recordNumber), firstCopy)));
 			}
 
 			/// <summary>
