@@ -5,7 +5,8 @@ Runs the tests on every ADS of this machine, all at the same time:
 - Local Server in each version that has a folder in AdsClients\ (ace32.dll, adsloc32.dll, axcws32.dll), in 32 bits, as
   the desktop programs run it. AdsClients\ is not in the repository: on each machine, one folder per version, of any
   name, with the three DLLs of a Locasyst install of that version.
-What a machine lacks is listed as not tested.
+What a machine lacks is listed as not tested. A server whose service is stopped is listed too and fails the run; the
+others are tested all the same.
 
   .\test-ads-servers.ps1                          every server and every Local Server
   .\test-ads-servers.ps1 -Version 10, 11          fails if one of them is nowhere on this machine
@@ -48,16 +49,20 @@ $targets = @(
 $missing = $Version | Where-Object { $_ -notin $targets.Version }
 if ($missing) { throw "No ADS $($missing -join ', ') on this machine, as a server or in $Clients" }
 if (-not $targets) { throw "No ADS server on this machine and no Local Server DLLs in $Clients" }
-$stopped = $targets | Where-Object State -ne 'Running'
-if ($stopped) { throw "Not running: $($stopped.Name -join ', ')" }
+$found = $targets
+$targets = @($found | Where-Object State -eq 'Running')
 
 # One build for the servers, one in 32 bits for Local Server; the DLLs of each ADS replace the build's below
 $project = "$PSScriptRoot\IQToolkit.Data.Advantage.Tests.csproj"
-if ($targets.Build -contains 'build64') { dotnet build $project -o "$output\build64" -v:q -nologo -clp:NoSummary }
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+if ($targets.Build -contains 'build64') {
+    dotnet build $project -o "$output\build64" -v:q -nologo -clp:NoSummary
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
 $local = $targets | Where-Object Build -eq 'build32' | Select-Object -First 1
-if ($local) { dotnet build $project -o "$output\build32" "-p:AdsClient=$($local.Dlls)" -v:q -nologo -clp:NoSummary }
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+if ($local) {
+    dotnet build $project -o "$output\build32" "-p:AdsClient=$($local.Dlls)" -v:q -nologo -clp:NoSummary
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
 
 # A numeric address: with a name or none, the client goes to the server on the default port, and ADS 10 and 11 do not
 # answer on 127.0.0.1
@@ -109,10 +114,16 @@ foreach ($target in $targets) {
     "    Whole output: $log"
 }
 
+# A server that is stopped fails the run: it is there to be tested
+foreach ($target in $found | Where-Object State -ne 'Running') {
+    "{0,-36} Not tested: its service $($target.Name) is stopped" -f $target.Label
+    $failed = $true
+}
+
 # A version tested one way only: said, so that a green run is not read as the six
-foreach ($number in $targets.Version | Select-Object -Unique) {
-    $tested = @($targets | Where-Object Version -eq $number).ServerType
-    if ($tested -notcontains 'Remote') { "{0,-36} Not tested: no such server on this machine" -f "ADS $number server" }
-    if ($tested -notcontains 'Local') { "{0,-36} Not tested: no folder with its DLLs in $Clients" -f "ADS $number Local Server" }
+foreach ($number in $found.Version | Select-Object -Unique) {
+    $kinds = @($found | Where-Object Version -eq $number).ServerType
+    if ($kinds -notcontains 'Remote') { "{0,-36} Not tested: no such server on this machine" -f "ADS $number server" }
+    if ($kinds -notcontains 'Local') { "{0,-36} Not tested: no folder with its DLLs in $Clients" -f "ADS $number Local Server" }
 }
 exit [int]$failed

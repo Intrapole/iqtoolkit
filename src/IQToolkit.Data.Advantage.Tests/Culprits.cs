@@ -542,5 +542,25 @@ namespace IQToolkit.Data.Advantage.Tests
                 "CREATE INDEX TYPECODE ON CulCode ([TYPE], CODIF)",
                 "CREATE INDEX CLTPER ON CulPer (CODECLT, CODEPER)");
         }
+
+        /// <summary>
+        /// Adds what a customer's tables sometimes hold and should not: an id stored twice, an id left blank. Call after
+        /// Create. Apart from the other rows, so that each test on clean data keeps its own numbers.
+        /// </summary>
+        public static void AddWrongData()
+        {
+            Execute(TestSetup.DataDir,
+                // A client code given to two clients
+                "INSERT INTO CulClt VALUES ('DUPONT', 'Dupont en double', 'ZZ', FALSE, '3', 'EUR', '2026-05-05', '12:00', 'ZZ')",
+                // An article code stored twice, and an article without a code
+                "INSERT INTO CulArt VALUES ('ECL-001', 'Projecteur en double', 'SON', '', FALSE, FALSE, 1, 1, 1, 1, 1, 1, NULL, NULL, NULL)",
+                "INSERT INTO CulArt VALUES ('', 'Article sans code', 'ECL', '', FALSE, FALSE, 2, 2, 2, 2, 2, 2, NULL, NULL, NULL)",
+                // The same contact of the same client, twice
+                "INSERT INTO CulPer VALUES ('DUPONT', '1', 'Anne en double')",
+                // A rental number given to two rentals
+                "INSERT INTO CulLoc VALUES ('226000001', 'MARTIN', '2', '2026-07-01', '09:00', 1, 'ZZ', '', '')",
+                // A code stored twice under its type, with two labels
+                "INSERT INTO CulCode VALUES ('GROUPE', 'SON', 'Son en double', '')");
+        }
     }
 }

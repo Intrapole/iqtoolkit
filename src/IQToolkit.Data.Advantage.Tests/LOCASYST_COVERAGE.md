@@ -11,6 +11,9 @@ cannot break it unnoticed. A fault found at a customer's is fixed, then added he
   connection options, table paths and indexes are Locasyst's.
 - `LocasystDataTypeTests`, `LocasystQueryTests`, `LocasystWriteTests`: 35 tests, each copied from the place in
   LocasystXSharp its comment names.
+- `Culprits.AddWrongData` adds what a customer's tables sometimes hold and should not: a client, article, contact or
+  rental id stored twice, a code stored twice under its type, an article without a code. `LocasystWrongDataTests`
+  (9 tests) hold what Locasyst does with them. Apart from the other rows, so that the tests on clean data keep theirs.
 - `test-ads-servers.ps1` runs the whole suite on every ADS of the machine: servers 10.10, 11.10 and 12, and Local
   Server 10.10, 11.10 and 12.
 
@@ -61,9 +64,22 @@ Added on 2026-12-31 (Locasyst*Tests):
 | Save only if unchanged since read: on date + hour, or on an empty date | `Client_SavedOnlyIfUnchangedSinceItWasRead` |
 | A row another user holds fails with ADS's lock error 5035 | `LockedRow_FailsWithTheLockError` |
 
+On wrong data (LocasystWrongDataTests):
+
+| What | Test |
+|---|---|
+| A code stored twice: the duplicate check says so, the list keyed on the record number shows both rows, each once | `DoubledCode_TheListKeysOnTheRecordNumber_AndShowsBothRows` |
+| Keyed on the code, the grid's guard stops the query at the second row; same for a rental number stored twice | `DoubledCode_KeyedOnTheCode_StopsTheQuery`, `DoubledRentalNumber_*` |
+| A rental whose client is stored twice stays one row, with the first client's name (lookup and association) | `DoubledClient_ARentalStaysOneRow_WithTheFirstClientsName` |
+| A code stored twice under its type: one row per article, the first label | `DoubledCodeInTheCodeTable_*` |
+| A client stored twice does not double its contacts | `DoubledClient_DoesNotDoubleItsContacts` |
+| A partial update by a doubled code reports two rows, which the web services refuse | `Write_ByADoubledCode_ReportsTwoRows` |
+| By record number and code, only that row is changed and deleted | `Write_ByRecordNumberAndCode_TouchesThatRowOnly` |
+| `Single` on a doubled rental number fails, it does not take one of the two | `ReadingTheRentalOfADoubledNumber_Fails` |
+
 ## Faults found while writing them
 
-None is hit by Locasyst today; each is one edit away.
+Locasyst hits none of the first three today; each is one edit away. The fourth needs an id stored twice.
 
 1. **`HasValue` as the first condition of a list is refused by ADS** (7200 / 2115, every ADS): `Where(x => x.Status.HasValue
    && x.Code == code)` is written `((… IS NOT NULL) <> 0 AND …)`. With another condition before it, as in the web
@@ -76,6 +92,11 @@ None is hit by Locasyst today; each is one edit away.
    client list's delete writes who deleted, then deletes contacts, addresses and client: at a site without an ADS
    server, a failure in the middle keeps what was done before it. ADS's own limit, pinned by
    `Transaction_ThatThrows_LeavesNothingWritten_OnAServer`.
+4. **A whole-row write on an id stored twice changes both rows** (seen on Local Server and on the server, not pinned
+   by a test): `Update(entity)` rewrites the two rows with the same content, `InsertOrUpdate` too, `Delete(entity)`
+   deletes both; each returns 2. The web services do not look at that count where they write a whole row
+   (`CommonController`: a dated price, a client created or replaced, a contact, an address): a contact stored twice
+   and changed through the API ends as two identical rows. Their partial updates do check it.
 
 ## Still without a test
 
