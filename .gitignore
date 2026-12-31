@@ -186,3 +186,6 @@ $RECYCLE.BIN/
 
 # JetBrains Rider
 .idea/
+
+# ADS client DLLs of each version, for test-ads-servers.ps1: every machine fills it
+src/IQToolkit.Data.Advantage.Tests/AdsClients/

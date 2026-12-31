@@ -40,6 +40,19 @@ namespace IQToolkit.Data.Advantage.Tests
             }
         }
 
+        // ADS_TEST_ENGINE=10.10 fails every test when another version runs the SQL. With several ADS on a machine a
+        // client reaches the wrong one without an error (an ads.ini without a numeric address, the ace32.dll of
+        // Windows' own folder), and the suite would pass on it.
+        private static void CheckEngine(AdsConnection connection)
+        {
+            string asked = Environment.GetEnvironmentVariable("ADS_TEST_ENGINE");
+            if (string.IsNullOrEmpty(asked))
+                return;
+            var engine = new Version(connection.ServerVersion);
+            if (asked != engine.Major + "." + engine.Minor)
+                throw new InvalidOperationException($"ADS {connection.ServerVersion} runs the tests instead of {asked}");
+        }
+
         // Sends the SQL of ADS 10 and 11, which 12 accepts too, whatever the engine
         public static AdvantageQueryProvider WithOlderSql(AdvantageQueryProvider provider)
         {
@@ -111,7 +124,8 @@ namespace IQToolkit.Data.Advantage.Tests
                 using (var conn = new AdsConnection(connString))
                 {
                     conn.Open();
-                    
+                    CheckEngine(conn);
+
                     using (var cmd = conn.CreateCommand())
                     {
                         // Create TestTable
